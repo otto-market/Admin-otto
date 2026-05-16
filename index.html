@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Otto Market | Administration</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { background-color: #f1f5f9; font-family: 'Segoe UI', sans-serif; }
+        .tab-btn.active { border-color: #dc3545; color: #dc3545; font-weight: 900; }
+    </style>
+</head>
+<body class="w-full max-w-[500px] mx-auto bg-slate-100 min-h-screen pb-10">
+
+    <div class="bg-slate-900 text-white p-4 shadow-md sticky top-0 z-50 flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-user-shield text-red-500 text-lg"></i>
+            <h1 class="text-sm font-black uppercase tracking-wider italic">Otto Market Admin Panel</h1>
+        </div>
+        <button onclick="window.location.reload()" class="text-xs bg-white/10 px-3 py-1.5 rounded-lg font-bold hover:bg-white/20">
+            <i class="fa-solid fa-rotate"></i>
+        </button>
+    </div>
+
+    <div class="bg-white shadow-sm border-b border-slate-200 grid grid-cols-2 sticky top-[53px] z-40">
+        <button onclick="switchTab('deposits')" id="tab-deposits" class="tab-btn active py-3 text-xs font-bold text-slate-500 border-b-2 border-transparent uppercase tracking-wide transition-all">
+            <i class="fa-solid fa-wallet mr-1"></i> Recharges (<span id="count-deposits">0</span>)
+        </button>
+        <button onclick="switchTab('withdrawals')" id="tab-withdrawals" class="tab-btn py-3 text-xs font-bold text-slate-500 border-b-2 border-transparent uppercase tracking-wide transition-all">
+            <i class="fa-solid fa-money-bill-transfer mr-1"></i> Retraits (<span id="count-withdrawals">0</span>)
+        </button>
+    </div>
+
+    <div class="p-4">
+        
+        <div id="section-deposits" class="space-y-3">
+            <h2 class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Demandes de recharges en attente</h2>
+            <div id="deposits-container" class="space-y-3">
+                <p class="text-xs text-slate-500 italic text-center py-4">Chargement des recharges...</p>
+            </div>
+        </div>
+
+        <div id="section-withdrawals" class="space-y-3 hidden">
+            <h2 class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Demandes de retraits en attente</h2>
+            <div id="withdrawals-container" class="space-y-3">
+                <p class="text-xs text-slate-500 italic text-center py-4">Chargement des retraits...</p>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const DB_URL = "https://alibaba-f22a0-default-rtdb.firebaseio.com";
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`tab-${tabName}`).classList.add('active');
+
+            if (tabName === 'deposits') {
+                document.getElementById('section-deposits').classList.remove('hidden');
+                document.getElementById('section-withdrawals').classList.add('hidden');
+            } else {
+                document.getElementById('section-deposits').classList.add('hidden');
+                document.getElementById('section-withdrawals').classList.remove('hidden');
+            }
+        }
+
+        // 1. CHARGER TOUTES LES RECHARGES EN ATTENTE
+        async function loadDeposits() {
+            const container = document.getElementById('deposits-container');
+            try {
+                const response = await fetch(`${DB_URL}/deposits.json`);
+                const data = await response.json();
+
+                if (!data) {
+                    container.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-400 font-medium">Aucune recharge en attente 🎉</div>`;
+                    document.getElementById('count-deposits').innerText = "0";
+                    return;
+                }
+
+                container.innerHTML = "";
+                let count = 0;
+
+                for (let key in data) {
+                    const item = data[key];
+                    if (item.status !== "En attente") continue;
+                    count++;
+
+                    container.innerHTML += `
+                        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded-md bg-red-50 text-red-600">${item.network}</span>
+                                    <strong class="text-slate-800 text-sm font-black block mt-1">Montant : ${item.amount} $</strong>
+                                </div>
+                                <span class="text-[10px] font-bold text-slate-400">${new Date(item.timestamp).toLocaleDateString()}</span>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs space-y-1 text-slate-700">
+                                <p><strong>Compte Client :</strong> ${item.userPhone}</p>
+                                <p><strong>N° Expéditeur :</strong> ${item.senderPhone}</p>
+                                <p><strong>Nom SIM :</strong> ${item.senderName}</p>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 pt-1">
+                                <button onclick="actionDeposit('${key}', '${item.userPhone}', ${item.amount}, 'Validé')" class="bg-emerald-500 text-white font-black uppercase text-[10px] py-2 rounded-xl shadow-sm active:scale-95 transition-transform">Valider (+${item.amount}$)</button>
+                                <button onclick="actionDeposit('${key}', '${item.userPhone}', ${item.amount}, 'Rejeté')" class="bg-slate-200 text-slate-700 font-black uppercase text-[10px] py-2 rounded-xl active:scale-95 transition-transform">Rejeter</button>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                document.getElementById('count-deposits').innerText = count;
+                if(count === 0) container.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-400 font-medium">Aucune recharge en attente 🎉</div>`;
+
+            } catch (e) { console.error(e); }
+        }
+
+        // ACTION DE VALIDATION OU DE REJET D'UNE RECHARGE
+        async function actionDeposit(ticketId, userPhone, amount, newStatus) {
+            if(!confirm(`Voulez-vous vraiment marquer cette recharge comme ${newStatus} ?`)) return;
+
+            try {
+                // A. Mettre à jour le statut du ticket de recharge
+                await fetch(`${DB_URL}/deposits/${ticketId}.json`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status: newStatus })
+                });
+
+                // B. Si c'est Validé, on ajoute dynamiquement l'argent au compte du client
+                if (newStatus === "Validé") {
+                    const userResp = await fetch(`${DB_URL}/users/${userPhone}.json`);
+                    const user = await userResp.json();
+                    const currentBalance = parseFloat(user.balance || 0);
+                    const newBalance = currentBalance + parseFloat(amount);
+
+                    await fetch(`${DB_URL}/users/${userPhone}.json`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ balance: newBalance })
+                    });
+                }
+
+                alert(`Opération effectuée avec succès : Recharge ${newStatus}`);
+                loadDeposits();
+
+            } catch (err) { alert("Erreur lors de l'action."); }
+        }
+
+        // 2. CHARGER TOUS LES RETRAITS EN ATTENTE
+        async function loadWithdrawals() {
+            const container = document.getElementById('withdrawals-container');
+            try {
+                const response = await fetch(`${DB_URL}/withdrawals.json`);
+                const data = await response.json();
+
+                if (!data) {
+                    container.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-400 font-medium">Aucun retrait en attente ✌️</div>`;
+                    document.getElementById('count-withdrawals').innerText = "0";
+                    return;
+                }
+
+                container.innerHTML = "";
+                let count = 0;
+
+                for (let key in data) {
+                    const item = data[key];
+                    if (item.status !== "En attente") continue;
+                    count++;
+
+                    container.innerHTML += `
+                        <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-md space-y-3 border border-slate-800">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded-md bg-amber-500 text-slate-950">${item.network}</span>
+                                    <strong class="text-red-400 text-sm font-black block mt-1">Montant à envoyer : ${item.amount} $</strong>
+                                </div>
+                                <span class="text-[10px] font-bold text-slate-500">${new Date(item.timestamp).toLocaleDateString()}</span>
+                            </div>
+                            <div class="bg-white/5 p-2.5 rounded-xl border border-white/10 text-xs space-y-1 text-slate-300">
+                                <p><strong class="text-white">Compte d'origine :</strong> ${item.userPhone}</p>
+                                <p><strong class="text-white">Envoyer au numéro :</strong> ${item.receiverPhone}</p>
+                                <p><strong class="text-white">Nom Bénéficiaire :</strong> ${item.receiverName}</p>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 pt-1">
+                                <button onclick="actionWithdrawal('${key}', '${item.userPhone}', ${item.amount}, 'Validé')" class="bg-emerald-500 text-white font-black uppercase text-[10px] py-2 rounded-xl shadow-sm active:scale-95 transition-transform">J'ai envoyé l'argent</button>
+                                <button onclick="actionWithdrawal('${key}', '${item.userPhone}', ${item.amount}, 'Rejeté')" class="bg-red-600 text-white font-black uppercase text-[10px] py-2 rounded-xl active:scale-95 transition-transform">Rejeter & Rendre l'argent</button>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                document.getElementById('count-withdrawals').innerText = count;
+                if(count === 0) container.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-400 font-medium">Aucun retrait en attente ✌️</div>`;
+
+            } catch (e) { console.error(e); }
+        }
+
+        // ACTION DE VALIDATION OU DE REJET D'UN RETRAIT
+        async function actionWithdrawal(ticketId, userPhone, amount, newStatus) {
+            const msg = newStatus === 'Validé' 
+                ? `Avez-vous bien effectué le transfert manuel de ${amount}$ à ce client ?` 
+                : `Voulez-vous rejeter ce retrait et restituer ${amount}$ sur son compte ?`;
+
+            if(!confirm(msg)) return;
+
+            try {
+                // A. Mettre à jour le statut du ticket de retrait
+                await fetch(`${DB_URL}/withdrawals/${ticketId}.json`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status: newStatus })
+                });
+
+                // B. Si c'est REJETÉ, on doit remettre l'argent qui avait été déduit sur le solde de l'utilisateur
+                if (newStatus === "Rejeté") {
+                    const userResp = await fetch(`${DB_URL}/users/${userPhone}.json`);
+                    const user = await userResp.json();
+                    const currentBalance = parseFloat(user.balance || 0);
+                    const restoredBalance = currentBalance + parseFloat(amount);
+
+                    await fetch(`${DB_URL}/users/${userPhone}.json`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ balance: restoredBalance })
+                    });
+                }
+
+                alert(`Retrait traité avec succès comme : ${newStatus}`);
+                loadWithdrawals();
+
+            } catch (err) { alert("Erreur réseau lors du traitement."); }
+        }
+
+        // Lancement au chargement de la page
+        window.onload = function() {
+            loadDeposits();
+            loadWithdrawals();
+        };
+    </script>
+</body>
+</html>
